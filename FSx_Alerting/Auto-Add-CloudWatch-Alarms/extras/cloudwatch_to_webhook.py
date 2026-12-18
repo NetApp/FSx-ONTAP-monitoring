@@ -65,7 +65,7 @@ def sendWebhook(volume_id, filesystem_id, threshold, utilization):
     # Note that the urllib3 library that AWS natively provides for their Lambda functions
     # is of the 1.* version, so we have to use the syntax for that version.
     try:
-        print(f'Sending webhook to {webhookEndpoint} with these headers {webhookHeaders} and the following data: {data}')
+        print(f'Sending webhook to {webhookEndpoint}.')
         response = http.request('POST', webhookEndpoint, headers=webhookHeaders, body=data, timeout=5)
         if response.status == 200:
             print("Webhook sent successfully.")
