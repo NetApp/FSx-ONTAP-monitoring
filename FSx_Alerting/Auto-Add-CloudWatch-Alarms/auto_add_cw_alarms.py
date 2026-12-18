@@ -220,7 +220,7 @@ def add_volume_alarm(cw, volumeId, alarmName, alarmDescription, fsId, threshold,
             ComparisonOperator='GreaterThanThreshold',
             Metrics=[{"Id":"e1","Label":"Utilization","ReturnData":True,"Expression":"m2/m1*100"},\
                     {"Id":"m2","ReturnData":False,"MetricStat":{"Metric":{"Namespace":"AWS/FSx","MetricName":"StorageUsed","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}},\
-                    {"Id":"m1","ReturnData":False,"MetricStat":{"Metric":{"NameSpace":"AWS/FSx","MetricName":"StorageCapacity","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}}]
+                    {"Id":"m1","ReturnData":False,"MetricStat":{"Metric":{"Namespace":"AWS/FSx","MetricName":"StorageCapacity","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}}]
         )
     else:
         print(f'Would have added volume capacity utilization alarm for {volumeId} {fsId} with name {alarmName} with threshold of {threshold} in {region} with action {action}.')
