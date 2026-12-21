@@ -30,6 +30,8 @@ from urllib3.util import Retry
 import boto3
 import botocore
 from botocore.config import Config
+import gzip
+import shutil
 
 boto3Config = Config(
     connect_timeout=10,
@@ -74,15 +76,15 @@ boto3Config = Config(
 #    will be ignored. Note that if fsxnSecretARNsFile is set, then these
 #    variables will be ignored.
 #
-# fileSystem1ID = 
+# fileSystem1ID =
 # fileSystem1SecretARN =
-# fileSystem2ID = 
+# fileSystem2ID =
 # fileSystem2SecretARN =
-# fileSystem3ID = 
+# fileSystem3ID =
 # fileSystem3SecretARN =
-# fileSystem4ID = 
+# fileSystem4ID =
 # fileSystem4SecretARN =
-# fileSystem5ID = 
+# fileSystem5ID =
 # fileSystem5SecretARN =
 #
 # 4. Set the defaultSecretARN variable contains the secretARN of the secret
@@ -128,6 +130,11 @@ boto3Config = Config(
 # If you want the program to copy all the raw audit files into the S3 bucket,
 # then set this to the string "true". It will be converted to a boolean later.
 # copyToS3 = "true"
+#
+# If you want the program to compress the audit log files before copying them
+# to the S3 bucket, then set this to the string "true". It will be converted
+# to a boolean later.
+# compress = "true"
 #
 # If you want the program to only run for a certain amount of time, then set
 # this variable to the number of seconds you want it to run. If not set, it
@@ -418,6 +425,7 @@ def checkConfig():
         's3BucketName': s3BucketName if 's3BucketName' in globals() else None,         # pylint: disable=E0602
         'statsName': statsName if 'statsName' in globals() else None,                  # pylint: disable=E0602
         'copyToS3': copyToS3 if 'copyToS3' in globals() else None,                     # pylint: disable=E0602
+        'compress': compress if 'compress' in globals() else None,                     # pylint: disable=E0602
         'maxRunTime': maxRunTime if 'maxRunTime' in globals() else None,               # pylint: disable=E0602
         'preserveOldEvents': preserveOldEvents if 'preserveOldEvents' in globals() else None,     # pylint: disable=E0602
         'fsxnSecretARNsFile': fsxnSecretARNsFile if 'fsxnSecretARNsFile' in globals() else None,  # pylint: disable=E0602
@@ -436,7 +444,7 @@ def checkConfig():
     optionalConfig = ['logGroupName', 'copyToS3', 'maxRunTime', 'fsxnSecretARNsFile', 'preserveOldEvents',
                       'fileSystem1ID', 'fileSystem2ID', 'fileSystem3ID', 'fileSystem4ID',
                       'fileSystem5ID', 'fileSystem1SecretARN', 'fileSystem2SecretARN', 'defaultSecretARN',
-                      'fileSystem3SecretARN', 'fileSystem4SecretARN', 'fileSystem5SecretARN']
+                      'fileSystem3SecretARN', 'fileSystem4SecretARN', 'fileSystem5SecretARN', 'compress']
 
     for item in config:
         if config[item] == None:
@@ -453,6 +461,11 @@ def checkConfig():
         config['copyToS3'] = False
     else:
         config['copyToS3'] = config['copyToS3'].lower() == 'true'
+
+    if config['compress'] == None:
+        config['compress'] = False
+    else:
+        config['compress'] = config['compress'].lower() == 'true'
 
     if config['preserveOldEvents'] == None:
         config['preserveOldEvents'] = False
@@ -685,7 +698,15 @@ def lambda_handler(event, context):     # pylint: disable=W0613
                                 localFileName = readFile(hostname, headersDownload, volumeUUID, filePath)
                                 if localFileName is not None:
                                     if config['copyToS3']:
-                                        s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
+                                        if config['compress']:
+                                            with open(localFileName, "rb") as f_in:
+                                                with gzip.open(f"{localFileName}.gz", "wb") as f_out:
+                                                    shutil.copyfileobj(f_in, f_out)
+                                            print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}.gz (compressed)")
+                                            s3Client.upload_file(f"{localFileName}.gz", config['s3BucketName'], f"{filePath}.gz")
+                                        else:
+                                            print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
+                                            s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
                                     #
                                     # Only try to ingest into CW the XML formatted Audit log files.
                                     if filePath.endswith('.xml') and config['logGroupName'] is not None:

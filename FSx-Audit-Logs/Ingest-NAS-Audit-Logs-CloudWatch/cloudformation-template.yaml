@@ -17,6 +17,7 @@ Metadata:
           - createWatchdogAlarm
           - snsTopicArn
           - copyToS3
+          - compress
           - preserveOldEvents
           - createDashboard
 
@@ -68,7 +69,9 @@ Metadata:
       s3BucketRegion:
         default: "S3 Bucket Region"
       copyToS3:
-        default: "Copy to S3"
+        default: "Copy audit log files to the S3 bucket"
+      compress:
+        default: "Compress audit log files before copying them to the S3 bucket"
       createDashboard:
         default: "Create CloudWatch Dashboard"
       createWatchdogAlarm:
@@ -153,6 +156,12 @@ Parameters:
 
   copyToS3:
     Description: "Set to 'true' if you want to copy the audit log files to the S3 bucket as well as sending the individual events to the CloudWatch log stream."
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+
+  compress:
+    Description: "Set to 'true' if you want to compress the audit log files before copying them to the S3 bucket."
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
@@ -532,6 +541,7 @@ Resources:
           s3BucketName: !Ref s3BucketName
           s3BucketRegion: !Ref s3BucketRegion
           copyToS3: !Ref copyToS3
+          compress: !Ref compress
           maxRunTime: !Select [ !Ref checkInterval, ["N/A", "50", "110", "170", "230", "290", "350", "410", "470", "530", "590", "650", "710", "760", "830", "910"] ]
           statsName: "lastFileRead"
           volumeName: !Ref volumeName
@@ -581,6 +591,8 @@ Resources:
           import boto3
           import botocore
           from botocore.config import Config
+          import gzip
+          import shutil
           
           boto3Config = Config(
               connect_timeout=10,
@@ -679,6 +691,11 @@ Resources:
           # If you want the program to copy all the raw audit files into the S3 bucket,
           # then set this to the string "true". It will be converted to a boolean later.
           # copyToS3 = "true"
+          #
+          # If you want the program to compress the audit log files before copying them
+          # to the S3 bucket, then set this to the string "true". It will be converted
+          # to a boolean later.
+          # compress = "true"
           #
           # If you want the program to only run for a certain amount of time, then set
           # this variable to the number of seconds you want it to run. If not set, it
@@ -969,6 +986,7 @@ Resources:
                   's3BucketName': s3BucketName if 's3BucketName' in globals() else None,         # pylint: disable=E0602
                   'statsName': statsName if 'statsName' in globals() else None,                  # pylint: disable=E0602
                   'copyToS3': copyToS3 if 'copyToS3' in globals() else None,                     # pylint: disable=E0602
+                  'compress': compress if 'compress' in globals() else None,                     # pylint: disable=E0602
                   'maxRunTime': maxRunTime if 'maxRunTime' in globals() else None,               # pylint: disable=E0602
                   'preserveOldEvents': preserveOldEvents if 'preserveOldEvents' in globals() else None,     # pylint: disable=E0602
                   'fsxnSecretARNsFile': fsxnSecretARNsFile if 'fsxnSecretARNsFile' in globals() else None,  # pylint: disable=E0602
@@ -987,7 +1005,7 @@ Resources:
               optionalConfig = ['logGroupName', 'copyToS3', 'maxRunTime', 'fsxnSecretARNsFile', 'preserveOldEvents',
                                 'fileSystem1ID', 'fileSystem2ID', 'fileSystem3ID', 'fileSystem4ID',
                                 'fileSystem5ID', 'fileSystem1SecretARN', 'fileSystem2SecretARN', 'defaultSecretARN',
-                                'fileSystem3SecretARN', 'fileSystem4SecretARN', 'fileSystem5SecretARN']
+                                'fileSystem3SecretARN', 'fileSystem4SecretARN', 'fileSystem5SecretARN', 'compress']
           
               for item in config:
                   if config[item] == None:
@@ -1004,6 +1022,11 @@ Resources:
                   config['copyToS3'] = False
               else:
                   config['copyToS3'] = config['copyToS3'].lower() == 'true'
+          
+              if config['compress'] == None:
+                  config['compress'] = False
+              else:
+                  config['compress'] = config['compress'].lower() == 'true'
           
               if config['preserveOldEvents'] == None:
                   config['preserveOldEvents'] = False
@@ -1236,7 +1259,15 @@ Resources:
                                           localFileName = readFile(hostname, headersDownload, volumeUUID, filePath)
                                           if localFileName is not None:
                                               if config['copyToS3']:
-                                                  s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
+                                                  if config['compress']:
+                                                      with open(localFileName, "rb") as f_in:
+                                                          with gzip.open(f"{localFileName}.gz", "wb") as f_out:
+                                                              shutil.copyfileobj(f_in, f_out)
+                                                      print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}.gz (compressed)")
+                                                      s3Client.upload_file(f"{localFileName}.gz", config['s3BucketName'], f"{filePath}.gz")
+                                                  else:
+                                                      print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
+                                                      s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
                                               #
                                               # Only try to ingest into CW the XML formatted Audit log files.
                                               if filePath.endswith('.xml') and config['logGroupName'] is not None:
