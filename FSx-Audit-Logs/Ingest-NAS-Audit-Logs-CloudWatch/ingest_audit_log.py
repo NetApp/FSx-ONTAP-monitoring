@@ -182,7 +182,7 @@ def readFile(ontapAdminServer, headers, volumeUUID, filePath):
     # Number of bytes to read for each API call.
     blockSize=1024*1024
 
-    fd, tmpfileName = tempfile.mkstemp(prefix="audit_")
+    fd, tmpFileName = tempfile.mkstemp(prefix="audit_")
     with os.fdopen(fd, 'wb') as f:
         failed = False
         bytesRead = 0
@@ -497,7 +497,7 @@ def checkConfig():
             if err.response['Error']['Code'] == "NoSuchKey":
                 writeSecretsARNs = True
             else:
-                raise Exception(f"Unable to open parameter file with secrets '{config['fsxnSecretARNsFile']}' from S3 bucket '{config['s3BucketName']}': {err}")
+                raise Exception(f"Unable to open parameter file with secrets '{config['fsxnSecretARNsFile']}' from S3 bucket '{config['s3BucketName']}': {err}") from err
         else:
             readFromSecretsARNsFile = True
             for line in response['Body'].iter_lines():
@@ -534,7 +534,7 @@ def checkConfig():
         try:
             s3Client.put_object(Bucket=config['s3BucketName'], Key=config['fsxnSecretARNsFile'], Body=secretsString)
         except botocore.exceptions.ClientError as err:
-            raise Exception(f"Unable to write parameter file with secrets '{config['fsxnSecretARNsFile']}' to S3 bucket '{config['s3BucketName']}': {err}")
+            raise Exception(f"Unable to write parameter file with secrets '{config['fsxnSecretARNsFile']}' to S3 bucket '{config['s3BucketName']}': {err}") from err
 
 ################################################################################
 # This is the main function that checks that everything is configured correctly
