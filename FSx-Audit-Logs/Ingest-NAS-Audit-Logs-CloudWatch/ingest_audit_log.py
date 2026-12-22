@@ -699,11 +699,14 @@ def lambda_handler(event, context):     # pylint: disable=W0613
                                 if localFileName is not None:
                                     if config['copyToS3']:
                                         if config['compress']:
+                                            compressedFileName = f"{localFileName}.gz"
+                                            compressedFilePath = f"{filePath}.gz"
                                             with open(localFileName, "rb") as f_in:
-                                                with gzip.open(f"{localFileName}.gz", "wb") as f_out:
+                                                with gzip.open(compressFileName, "wb") as f_out:
                                                     shutil.copyfileobj(f_in, f_out)
-                                            print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}.gz (compressed)")
-                                            s3Client.upload_file(f"{localFileName}.gz", config['s3BucketName'], f"{filePath}.gz")
+                                                    print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressFilePath} (compressed)")
+                                                    s3Client.upload_file(compressFileName, config['s3BucketName'], compressFilePath)
+                                                    os.remove(compressFileName)
                                         else:
                                             print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
                                             s3Client.upload_file(localFileName, config['s3BucketName'], filePath)

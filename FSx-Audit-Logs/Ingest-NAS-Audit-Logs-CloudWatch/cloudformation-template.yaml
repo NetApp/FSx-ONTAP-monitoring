@@ -637,15 +637,15 @@ Resources:
           #    will be ignored. Note that if fsxnSecretARNsFile is set, then these
           #    variables will be ignored.
           #
-          # fileSystem1ID = 
+          # fileSystem1ID =
           # fileSystem1SecretARN =
-          # fileSystem2ID = 
+          # fileSystem2ID =
           # fileSystem2SecretARN =
-          # fileSystem3ID = 
+          # fileSystem3ID =
           # fileSystem3SecretARN =
-          # fileSystem4ID = 
+          # fileSystem4ID =
           # fileSystem4SecretARN =
-          # fileSystem5ID = 
+          # fileSystem5ID =
           # fileSystem5SecretARN =
           #
           # 4. Set the defaultSecretARN variable contains the secretARN of the secret
@@ -1260,11 +1260,14 @@ Resources:
                                           if localFileName is not None:
                                               if config['copyToS3']:
                                                   if config['compress']:
+                                                      compressedFileName = f"{localFileName}.gz"
+                                                      compressedFilePath = f"{filePath}.gz"
                                                       with open(localFileName, "rb") as f_in:
-                                                          with gzip.open(f"{localFileName}.gz", "wb") as f_out:
+                                                          with gzip.open(compressFileName, "wb") as f_out:
                                                               shutil.copyfileobj(f_in, f_out)
-                                                      print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}.gz (compressed)")
-                                                      s3Client.upload_file(f"{localFileName}.gz", config['s3BucketName'], f"{filePath}.gz")
+                                                              print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressFilePath} (compressed)")
+                                                              s3Client.upload_file(compressFileName, config['s3BucketName'], compressFilePath)
+                                                              os.remove(compressFileName)
                                                   else:
                                                       print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
                                                       s3Client.upload_file(localFileName, config['s3BucketName'], filePath)

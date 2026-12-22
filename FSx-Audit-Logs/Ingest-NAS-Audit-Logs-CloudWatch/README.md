@@ -138,20 +138,20 @@ time and specify the ARN of the role when deploying the CloudFormation template.
 <!--- Using HTML to create a table that has rowspan attributes since the markdown table syntax does not support that. --->
 <table>
 <tr><th>Service</td><th>Actions</td><th>Resources</th></tr>
-<tr><td>Fsx</td><td>fsx:DescribeFileSystems</td><td>&#42;</td></tr>
-<tr><td rowspan="6">ec2</td><td>DescribeNetworkInterfaces</td><td rowspan="6">&#42;</td></tr>
+<tr><td>Fsx</td><td>fsx:DescribeFileSystems</td><td style="text-align: center;">&#42;</td></tr>
+<tr><td rowspan="6">ec2</td><td>DescribeNetworkInterfaces</td><td rowspan="6" style="text-align: center;">&#42;</td></tr>
 <tr><td>CreateNetworkInterface</td></tr>
 <tr><td>DeleteNetworkInterface</td></tr>
 <tr><td>DescribeSubnets</td></tr>
 <tr><td>AssignPrivateIpAddresses</td></tr>
 <tr><td>UnassignPrivateIpAddresses</td></tr>
-<tr><td rowspan="3">logs</td><td>CreateLogGroup</td><td rowspan="3">&#42;</td></tr>
+<tr><td rowspan="3">logs</td><td>CreateLogGroup</td><td rowspan="3" style="text-align: center;">&#42;</td></tr>
 <tr><td>CreatLogStream</td></tr>
 <tr><td>PutLogEvents</td></tr>
-<tr><td rowspan="3">s3</td><td> ListBucket</td><td> arn:aws:s3:&lt;region&gt;:&lt;accountID&gt;:&#42;</td></tr>
-<tr><td>GetObject</td><td rowspan="2">arn:aws:s3:&lt;region>:&lt;accountID&gt;:&#42;/&#42;</td></tr>
+<tr><td rowspan="3">s3</td><td> ListBucket</td><td style="text-align: center;"> arn:aws:s3:&lt;region&gt;:&lt;accountID&gt;:&#42;</td></tr>
+<tr><td>GetObject</td><td rowspan="2" style="text-align: center;">arn:aws:s3:&lt;region>:&lt;accountID&gt;:&#42;/&#42;</td></tr>
 <tr><td>PutObject</td></tr>
-<tr><td>Secrets Manager</td><td> GetSecretValue </td><td>arn:aws:secretsmanager:&lt;region&gt;:&lt;accountID&gt;:secret:&lt;secretNames&gt&#42;</td></tr>
+<tr><td>Secrets Manager</td><td> GetSecretValue </td><td style="text-align: center;">arn:aws:secretsmanager:&lt;region&gt;:&lt;accountID&gt;:secret:&lt;secretNames&gt&#42;</td></tr>
 </table>
 Where:
 
@@ -246,7 +246,7 @@ log messages indicating that it is ingesting audit logs. If you see any "Errors"
 need to investigate and correct the issue. If you can't figure it out, please open an
 [issue](https://github.com/NetApp/FSx-ONTAP-monitoring/issues) in this repository.
 
-NOTE: If you don't rotate your audit logs files often enough then they might get too large
+**NOTE:** If you don't rotate your audit logs files often enough then they might get too large
 for the Lambda function to ingest so you might have to increase the memory and ephemeral
 storage of the Lambda function.
 
