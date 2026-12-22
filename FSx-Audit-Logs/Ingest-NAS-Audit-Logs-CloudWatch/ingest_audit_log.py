@@ -32,6 +32,7 @@ import botocore
 from botocore.config import Config
 import gzip
 import shutil
+import tempfile
 
 boto3Config = Config(
     connect_timeout=10,
@@ -178,54 +179,51 @@ def getEpoch(filename):
 def readFile(ontapAdminServer, headers, volumeUUID, filePath):
     global http
     #
-    # Create the tempoary file to hold the contents from the ONTAP/FSxN file.
-    tmpFileName = "/tmp/testout"
-    f = open(tmpFileName, "wb")
-    #
     # Number of bytes to read for each API call.
     blockSize=1024*1024
 
-    failed = False
-    bytesRead = 0
-    requestSize = 1   # Set to > 0 to start the loop.
-    while requestSize > 0:
-        try:
-            endpoint = f'https://{ontapAdminServer}/api/storage/volumes/{volumeUUID}/files/{filePath}?length={blockSize}&byte_offset={bytesRead}'
-            response = http.request('GET', endpoint, headers=headers, timeout=5.0)
-            if response.status == 200:
-                bytesRead += blockSize
-                data = response.data
-                #
-                # Get the multipart boundary separator from the first part of the file.
-                boundary = data[4:20].decode('utf-8')
-                #
-                # Get MultipartDecoder to decode the data.
-                contentType = f"multipart/form-data; boundary={boundary}"
-                multipart_data = decoder.MultipartDecoder(data, contentType)
-                #
-                # The first part returned from ONTAP contains the amount of data in the response. When it is 0, we have read the entire file.
-                firstPart = True
-                for part in multipart_data.parts:
-                    if(firstPart):
-                        requestSize = int(part.text)
-                        firstPart = False
-                    else:
-                        f.write(part.content)
-            else:
-                print(f'Warning: API call to {endpoint} failed. HTTP status code: {response.status}.')
+    fd, tmpfileName = tempfile.mkstemp(prefix="audit_")
+    with os.fdopen(fd, 'wb') as f:
+        failed = False
+        bytesRead = 0
+        requestSize = 1   # Set to > 0 to start the loop.
+        while requestSize > 0:
+            try:
+                endpoint = f'https://{ontapAdminServer}/api/storage/volumes/{volumeUUID}/files/{filePath}?length={blockSize}&byte_offset={bytesRead}'
+                response = http.request('GET', endpoint, headers=headers, timeout=5.0)
+                if response.status == 200:
+                    bytesRead += blockSize
+                    data = response.data
+                    #
+                    # Get the multipart boundary separator from the first part of the file.
+                    boundary = data[4:20].decode('utf-8')
+                    #
+                    # Get MultipartDecoder to decode the data.
+                    contentType = f"multipart/form-data; boundary={boundary}"
+                    multipart_data = decoder.MultipartDecoder(data, contentType)
+                    #
+                    # The first part returned from ONTAP contains the amount of data in the response. When it is 0, we have read the entire file.
+                    firstPart = True
+                    for part in multipart_data.parts:
+                        if(firstPart):
+                            requestSize = int(part.text)
+                            firstPart = False
+                        else:
+                            f.write(part.content)
+                else:
+                    print(f'Warning: API call to {endpoint} failed. HTTP status code: {response.status}.')
+                    failed = True
+                    break
+            except urllib3.exceptions.MaxRetryError as err:
+                print(f"Warning: Timeout while trying to connect to, or read from, {ontapAdminServer}. {err}")
                 failed = True
                 break
-        except urllib3.exceptions.MaxRetryError as err:
-            print(f"Warning: Timeout while trying to connect to, or read from, {ontapAdminServer}. {err}")
-            failed = True
-            break
 
-    f.close()
     if failed:
         os.remove(tmpFileName)
         return None
-    else:
-        return tmpFileName
+
+    return tmpFileName
 
 ################################################################################
 # This functions converts the timestamp from the XML file to a timestamp in
@@ -334,8 +332,9 @@ def ingestAuditFile(auditLogPath, auditLogName):
     global cwLogsClient, config
     #
     # Convert the XML audit log file into a dictionary.
-    f = open(auditLogPath, 'r')
-    data = f.read()
+    with open(auditLogPath, 'r') as f:
+        data = f.read()
+
     dictData = xmltodict.parse(data)
 
     if dictData.get('Events') == None or dictData['Events'].get('Event') == None:
@@ -603,7 +602,7 @@ def lambda_handler(event, context):     # pylint: disable=W0613
         # Since the format of the lastReadFile structure has changed, we need to update it.
         # The old format used the dnsName as the key.
         if lastFileRead.get(dnsName) is not None and config['vserverName'] is not None:
-            if type(lastFileRead[dnsName]) is float:                                  # Old format
+            if isinstance(lastFileRead[dnsName], float):                              # Old format
                 lastFileRead[fsId] = {config['vserverName']: lastFileRead[dnsName]}   # New format
                 del lastFileRead[dnsName]
         #
@@ -642,7 +641,7 @@ def lambda_handler(event, context):     # pylint: disable=W0613
         headersQuery = { **auth }
         #
         # Loop through all of SVMs on the FSxN.
-        endpoint = f"/api/svm/svms?return_timeout=4"
+        endpoint = "/api/svm/svms?return_timeout=4"
         while endpoint is not None:
             try:
                 response = http.request('GET', f"https://{hostname}{endpoint}", headers=headersQuery, timeout=5.0)
@@ -704,9 +703,9 @@ def lambda_handler(event, context):     # pylint: disable=W0613
                                             with open(localFileName, "rb") as f_in:
                                                 with gzip.open(compressedFileName, "wb") as f_out:
                                                     shutil.copyfileobj(f_in, f_out)
-                                                    print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressedFilePath} (compressed)")
-                                                    s3Client.upload_file(compressedFileName, config['s3BucketName'], compressedFilePath)
-                                                    os.remove(compressedFileName)
+                                                print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressedFilePath} (compressed)")
+                                                s3Client.upload_file(compressedFileName, config['s3BucketName'], compressedFilePath)
+                                                os.remove(compressedFileName)
                                         else:
                                             print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
                                             s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
