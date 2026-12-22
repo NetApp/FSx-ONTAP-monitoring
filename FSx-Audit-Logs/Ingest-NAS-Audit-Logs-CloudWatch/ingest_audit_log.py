@@ -695,7 +695,7 @@ def lambda_handler(event, context):     # pylint: disable=W0613
                             filePath = file['name']
                             if lastFileRead.get(fsId) is None or lastFileRead[fsId].get(vserverName) is None or getEpoch(filePath) > lastFileRead[fsId][vserverName]:
                                 try:
-                                    compressFileName = None
+                                    compressedFileName = None
                                     localFileName = readFile(hostname, headersDownload, volumeUUID, filePath)
                                     if localFileName is not None:
                                         if config['copyToS3']:
