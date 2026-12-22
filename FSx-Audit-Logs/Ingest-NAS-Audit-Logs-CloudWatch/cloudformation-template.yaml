@@ -1255,31 +1255,36 @@ Resources:
                                               return
                                       filePath = file['name']
                                       if lastFileRead.get(fsId) is None or lastFileRead[fsId].get(vserverName) is None or getEpoch(filePath) > lastFileRead[fsId][vserverName]:
-                                          localFileName = readFile(hostname, headersDownload, volumeUUID, filePath)
-                                          if localFileName is not None:
-                                              if config['copyToS3']:
-                                                  if config['compress']:
-                                                      compressedFileName = f"{localFileName}.gz"
-                                                      compressedFilePath = f"{filePath}.gz"
-                                                      with open(localFileName, "rb") as f_in:
-                                                          with gzip.open(compressedFileName, "wb") as f_out:
-                                                              shutil.copyfileobj(f_in, f_out)
-                                                          print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressedFilePath} (compressed)")
-                                                          s3Client.upload_file(compressedFileName, config['s3BucketName'], compressedFilePath)
-                                                          os.remove(compressedFileName)
+                                          try:
+                                              compressFileName = None
+                                              localFileName = readFile(hostname, headersDownload, volumeUUID, filePath)
+                                              if localFileName is not None:
+                                                  if config['copyToS3']:
+                                                      if config['compress']:
+                                                          compressedFileName = f"{localFileName}.gz"
+                                                          compressedFilePath = f"{filePath}.gz"
+                                                          with open(localFileName, "rb") as f_in:
+                                                              with gzip.open(compressedFileName, "wb") as f_out:
+                                                                  shutil.copyfileobj(f_in, f_out)
+                                                              print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressedFilePath} (compressed)")
+                                                              s3Client.upload_file(compressedFileName, config['s3BucketName'], compressedFilePath)
+                                                              os.remove(compressedFileName)
+                                                              compressFileName = None
+                                                      else:
+                                                          print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
+                                                          s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
+                                                  #
+                                                  # Only try to ingest into CW the XML formatted Audit log files.
+                                                  if filePath.endswith('.xml') and config['logGroupName'] is not None:
+                                                      ingestAuditFile(localFileName, filePath)
+                                                  if lastFileRead.get(fsId) is None:
+                                                      lastFileRead[fsId] = {vserverName: getEpoch(filePath)}
                                                   else:
-                                                      print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
-                                                      s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
-                                              #
-                                              # Only try to ingest into CW the XML formatted Audit log files.
-                                              if filePath.endswith('.xml') and config['logGroupName'] is not None:
-                                                  ingestAuditFile(localFileName, filePath)
-                                              if lastFileRead.get(fsId) is None:
-                                                  lastFileRead[fsId] = {vserverName: getEpoch(filePath)}
-                                              else:
-                                                  lastFileRead[fsId][vserverName] = getEpoch(filePath)
-                                              s3Client.put_object(Key=config['statsName'], Bucket=config['s3BucketName'], Body=json.dumps(lastFileRead).encode('UTF-8'))
-                                              os.remove(localFileName)
+                                                      lastFileRead[fsId][vserverName] = getEpoch(filePath)
+                                                  s3Client.put_object(Key=config['statsName'], Bucket=config['s3BucketName'], Body=json.dumps(lastFileRead).encode('UTF-8'))
+                                          finally:
+                                              if localFileName is not None: os.remove(localFileName)
+                                              if compressedFileName is not None: os.remove(compressedFileName)
                               #
                               # Check to see if there are more SVMs to process.
                               endpoint = svmsData['_links'].get('next', {}).get('href', None)
