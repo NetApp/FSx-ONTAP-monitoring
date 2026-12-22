@@ -1268,8 +1268,6 @@ Resources:
                                                                   shutil.copyfileobj(f_in, f_out)
                                                               print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressedFilePath} (compressed)")
                                                               s3Client.upload_file(compressedFileName, config['s3BucketName'], compressedFilePath)
-                                                              os.remove(compressedFileName)
-                                                              compressFileName = None
                                                       else:
                                                           print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
                                                           s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
