@@ -30,6 +30,9 @@ from urllib3.util import Retry
 import boto3
 import botocore
 from botocore.config import Config
+import gzip
+import shutil
+import tempfile
 
 boto3Config = Config(
     connect_timeout=10,
@@ -74,15 +77,15 @@ boto3Config = Config(
 #    will be ignored. Note that if fsxnSecretARNsFile is set, then these
 #    variables will be ignored.
 #
-# fileSystem1ID = 
+# fileSystem1ID =
 # fileSystem1SecretARN =
-# fileSystem2ID = 
+# fileSystem2ID =
 # fileSystem2SecretARN =
-# fileSystem3ID = 
+# fileSystem3ID =
 # fileSystem3SecretARN =
-# fileSystem4ID = 
+# fileSystem4ID =
 # fileSystem4SecretARN =
-# fileSystem5ID = 
+# fileSystem5ID =
 # fileSystem5SecretARN =
 #
 # 4. Set the defaultSecretARN variable contains the secretARN of the secret
@@ -129,6 +132,11 @@ boto3Config = Config(
 # then set this to the string "true". It will be converted to a boolean later.
 # copyToS3 = "true"
 #
+# If you want the program to compress the audit log files before copying them
+# to the S3 bucket, then set this to the string "true". It will be converted
+# to a boolean later.
+# compress = "true"
+#
 # If you want the program to only run for a certain amount of time, then set
 # this variable to the number of seconds you want it to run. If not set, it
 # run until it has processed all the FSxNs, or if running as a Lambda function,
@@ -171,54 +179,51 @@ def getEpoch(filename):
 def readFile(ontapAdminServer, headers, volumeUUID, filePath):
     global http
     #
-    # Create the tempoary file to hold the contents from the ONTAP/FSxN file.
-    tmpFileName = "/tmp/testout"
-    f = open(tmpFileName, "wb")
-    #
     # Number of bytes to read for each API call.
     blockSize=1024*1024
 
-    failed = False
-    bytesRead = 0
-    requestSize = 1   # Set to > 0 to start the loop.
-    while requestSize > 0:
-        try:
-            endpoint = f'https://{ontapAdminServer}/api/storage/volumes/{volumeUUID}/files/{filePath}?length={blockSize}&byte_offset={bytesRead}'
-            response = http.request('GET', endpoint, headers=headers, timeout=5.0)
-            if response.status == 200:
-                bytesRead += blockSize
-                data = response.data
-                #
-                # Get the multipart boundary separator from the first part of the file.
-                boundary = data[4:20].decode('utf-8')
-                #
-                # Get MultipartDecoder to decode the data.
-                contentType = f"multipart/form-data; boundary={boundary}"
-                multipart_data = decoder.MultipartDecoder(data, contentType)
-                #
-                # The first part returned from ONTAP contains the amount of data in the response. When it is 0, we have read the entire file.
-                firstPart = True
-                for part in multipart_data.parts:
-                    if(firstPart):
-                        requestSize = int(part.text)
-                        firstPart = False
-                    else:
-                        f.write(part.content)
-            else:
-                print(f'Warning: API call to {endpoint} failed. HTTP status code: {response.status}.')
+    fd, tmpFileName = tempfile.mkstemp(prefix="audit_")
+    with os.fdopen(fd, 'wb') as f:
+        failed = False
+        bytesRead = 0
+        requestSize = 1   # Set to > 0 to start the loop.
+        while requestSize > 0:
+            try:
+                endpoint = f'https://{ontapAdminServer}/api/storage/volumes/{volumeUUID}/files/{filePath}?length={blockSize}&byte_offset={bytesRead}'
+                response = http.request('GET', endpoint, headers=headers, timeout=5.0)
+                if response.status == 200:
+                    bytesRead += blockSize
+                    data = response.data
+                    #
+                    # Get the multipart boundary separator from the first part of the file.
+                    boundary = data[4:20].decode('utf-8')
+                    #
+                    # Get MultipartDecoder to decode the data.
+                    contentType = f"multipart/form-data; boundary={boundary}"
+                    multipart_data = decoder.MultipartDecoder(data, contentType)
+                    #
+                    # The first part returned from ONTAP contains the amount of data in the response. When it is 0, we have read the entire file.
+                    firstPart = True
+                    for part in multipart_data.parts:
+                        if(firstPart):
+                            requestSize = int(part.text)
+                            firstPart = False
+                        else:
+                            f.write(part.content)
+                else:
+                    print(f'Warning: API call to {endpoint} failed. HTTP status code: {response.status}.')
+                    failed = True
+                    break
+            except urllib3.exceptions.MaxRetryError as err:
+                print(f"Warning: Timeout while trying to connect to, or read from, {ontapAdminServer}. {err}")
                 failed = True
                 break
-        except urllib3.exceptions.MaxRetryError as err:
-            print(f"Warning: Timeout while trying to connect to, or read from, {ontapAdminServer}. {err}")
-            failed = True
-            break
 
-    f.close()
     if failed:
         os.remove(tmpFileName)
         return None
-    else:
-        return tmpFileName
+
+    return tmpFileName
 
 ################################################################################
 # This functions converts the timestamp from the XML file to a timestamp in
@@ -307,12 +312,15 @@ def createCWEvent(event):
             elif data['@Name'] == 'ObjectName' or data['@Name'] == 'FileName':
                 cwData += f", volume={data['#text'].split(';')[0].replace('(', '').replace(')', '')}, name={data['#text'].split(';')[1]}"
             elif data['@Name'] == 'InformationSet':
-                if data.get('#text') == None:
+                if data.get('#text') is None:
                     cwData += ", InformationSet=Null"
                 else:
                     cwData += f", InformationSet={data['#text']}"
             else: # Assume the rest of the fields don't need special handling.
-                cwData += f", {data['@Name']}={data['#text']}"
+                if data.get('#text') is None:
+                    cwData += f", {data['@Name']}=Null"
+                else:
+                    cwData += f", {data['@Name']}={data['#text']}"
 
     return {'timestamp': eventTimestamp, 'message': cwData}
 
@@ -324,8 +332,9 @@ def ingestAuditFile(auditLogPath, auditLogName):
     global cwLogsClient, config
     #
     # Convert the XML audit log file into a dictionary.
-    f = open(auditLogPath, 'r')
-    data = f.read()
+    with open(auditLogPath, 'r') as f:
+        data = f.read()
+
     dictData = xmltodict.parse(data)
 
     if dictData.get('Events') == None or dictData['Events'].get('Event') == None:
@@ -415,6 +424,7 @@ def checkConfig():
         's3BucketName': s3BucketName if 's3BucketName' in globals() else None,         # pylint: disable=E0602
         'statsName': statsName if 'statsName' in globals() else None,                  # pylint: disable=E0602
         'copyToS3': copyToS3 if 'copyToS3' in globals() else None,                     # pylint: disable=E0602
+        'compress': compress if 'compress' in globals() else None,                     # pylint: disable=E0602
         'maxRunTime': maxRunTime if 'maxRunTime' in globals() else None,               # pylint: disable=E0602
         'preserveOldEvents': preserveOldEvents if 'preserveOldEvents' in globals() else None,     # pylint: disable=E0602
         'fsxnSecretARNsFile': fsxnSecretARNsFile if 'fsxnSecretARNsFile' in globals() else None,  # pylint: disable=E0602
@@ -433,7 +443,7 @@ def checkConfig():
     optionalConfig = ['logGroupName', 'copyToS3', 'maxRunTime', 'fsxnSecretARNsFile', 'preserveOldEvents',
                       'fileSystem1ID', 'fileSystem2ID', 'fileSystem3ID', 'fileSystem4ID',
                       'fileSystem5ID', 'fileSystem1SecretARN', 'fileSystem2SecretARN', 'defaultSecretARN',
-                      'fileSystem3SecretARN', 'fileSystem4SecretARN', 'fileSystem5SecretARN']
+                      'fileSystem3SecretARN', 'fileSystem4SecretARN', 'fileSystem5SecretARN', 'compress']
 
     for item in config:
         if config[item] == None:
@@ -450,6 +460,11 @@ def checkConfig():
         config['copyToS3'] = False
     else:
         config['copyToS3'] = config['copyToS3'].lower() == 'true'
+
+    if config['compress'] == None:
+        config['compress'] = False
+    else:
+        config['compress'] = config['compress'].lower() == 'true'
 
     if config['preserveOldEvents'] == None:
         config['preserveOldEvents'] = False
@@ -482,7 +497,7 @@ def checkConfig():
             if err.response['Error']['Code'] == "NoSuchKey":
                 writeSecretsARNs = True
             else:
-                raise Exception(f"Unable to open parameter file with secrets '{config['fsxnSecretARNsFile']}' from S3 bucket '{config['s3BucketName']}': {err}")
+                raise Exception(f"Unable to open parameter file with secrets '{config['fsxnSecretARNsFile']}' from S3 bucket '{config['s3BucketName']}': {err}") from err
         else:
             readFromSecretsARNsFile = True
             for line in response['Body'].iter_lines():
@@ -519,7 +534,7 @@ def checkConfig():
         try:
             s3Client.put_object(Bucket=config['s3BucketName'], Key=config['fsxnSecretARNsFile'], Body=secretsString)
         except botocore.exceptions.ClientError as err:
-            raise Exception(f"Unable to write parameter file with secrets '{config['fsxnSecretARNsFile']}' to S3 bucket '{config['s3BucketName']}': {err}")
+            raise Exception(f"Unable to write parameter file with secrets '{config['fsxnSecretARNsFile']}' to S3 bucket '{config['s3BucketName']}': {err}") from err
 
 ################################################################################
 # This is the main function that checks that everything is configured correctly
@@ -587,7 +602,7 @@ def lambda_handler(event, context):     # pylint: disable=W0613
         # Since the format of the lastReadFile structure has changed, we need to update it.
         # The old format used the dnsName as the key.
         if lastFileRead.get(dnsName) is not None and config['vserverName'] is not None:
-            if type(lastFileRead[dnsName]) is float:                                  # Old format
+            if isinstance(lastFileRead[dnsName], float):                              # Old format
                 lastFileRead[fsId] = {config['vserverName']: lastFileRead[dnsName]}   # New format
                 del lastFileRead[dnsName]
         #
@@ -626,7 +641,7 @@ def lambda_handler(event, context):     # pylint: disable=W0613
         headersQuery = { **auth }
         #
         # Loop through all of SVMs on the FSxN.
-        endpoint = f"/api/svm/svms?return_timeout=4"
+        endpoint = "/api/svm/svms?return_timeout=4"
         while endpoint is not None:
             try:
                 response = http.request('GET', f"https://{hostname}{endpoint}", headers=headersQuery, timeout=5.0)
@@ -679,20 +694,35 @@ def lambda_handler(event, context):     # pylint: disable=W0613
                                     return
                             filePath = file['name']
                             if lastFileRead.get(fsId) is None or lastFileRead[fsId].get(vserverName) is None or getEpoch(filePath) > lastFileRead[fsId][vserverName]:
-                                localFileName = readFile(hostname, headersDownload, volumeUUID, filePath)
-                                if localFileName is not None:
-                                    if config['copyToS3']:
-                                        s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
-                                    #
-                                    # Only try to ingest into CW the XML formatted Audit log files.
-                                    if filePath.endswith('.xml') and config['logGroupName'] is not None:
-                                        ingestAuditFile(localFileName, filePath)
-                                    if lastFileRead.get(fsId) is None:
-                                        lastFileRead[fsId] = {vserverName: getEpoch(filePath)}
-                                    else:
-                                        lastFileRead[fsId][vserverName] = getEpoch(filePath)
-                                    s3Client.put_object(Key=config['statsName'], Bucket=config['s3BucketName'], Body=json.dumps(lastFileRead).encode('UTF-8'))
-                                    os.remove(localFileName)
+                                try:
+                                    compressedFileName = None
+                                    localFileName = None
+                                    localFileName = readFile(hostname, headersDownload, volumeUUID, filePath)
+                                    if localFileName is not None:
+                                        if config['copyToS3']:
+                                            if config['compress']:
+                                                compressedFileName = f"{localFileName}.gz"
+                                                compressedFilePath = f"{filePath}.gz"
+                                                with open(localFileName, "rb") as f_in:
+                                                    with gzip.open(compressedFileName, "wb") as f_out:
+                                                        shutil.copyfileobj(f_in, f_out)
+                                                    print(f"Copying {filePath} to s3://{config['s3BucketName']}/{compressedFilePath} (compressed)")
+                                                    s3Client.upload_file(compressedFileName, config['s3BucketName'], compressedFilePath)
+                                            else:
+                                                print(f"Copying {filePath} to s3://{config['s3BucketName']}/{filePath}")
+                                                s3Client.upload_file(localFileName, config['s3BucketName'], filePath)
+                                        #
+                                        # Only try to ingest into CW the XML formatted Audit log files.
+                                        if filePath.endswith('.xml') and config['logGroupName'] is not None:
+                                            ingestAuditFile(localFileName, filePath)
+                                        if lastFileRead.get(fsId) is None:
+                                            lastFileRead[fsId] = {vserverName: getEpoch(filePath)}
+                                        else:
+                                            lastFileRead[fsId][vserverName] = getEpoch(filePath)
+                                        s3Client.put_object(Key=config['statsName'], Bucket=config['s3BucketName'], Body=json.dumps(lastFileRead).encode('UTF-8'))
+                                finally:
+                                    if localFileName is not None: os.remove(localFileName)
+                                    if compressedFileName is not None: os.remove(compressedFileName)
                     #
                     # Check to see if there are more SVMs to process.
                     endpoint = svmsData['_links'].get('next', {}).get('href', None)

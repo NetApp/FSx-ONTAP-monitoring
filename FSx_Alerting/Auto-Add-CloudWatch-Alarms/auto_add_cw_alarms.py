@@ -196,10 +196,9 @@ def add_volume_files_alarm(cw, volumeId, alarmName, alarmDescription, fsId, thre
             DatapointsToAlarm=1,
             Threshold=threshold,
             ComparisonOperator='GreaterThanThreshold',
-            Namespace="AWS/FSx",
             Metrics=[{"Id":"e1","Label":"Utilization","ReturnData":True,"Expression":"m2/m1*100"},\
-                     {"Id":"m2","ReturnData":False,"MetricStat":{"Metric":{"MetricName":"FilesUsed","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}},\
-                     {"Id":"m1","ReturnData":False,"MetricStat":{"Metric":{"MetricName":"FilesCapacity","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}}]
+                    {"Id":"m2","ReturnData":False,"MetricStat":{"Metric":{"Namespace":"AWS/FSx","MetricName":"FilesUsed","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}},\
+                    {"Id":"m1","ReturnData":False,"MetricStat":{"Metric":{"Namespace":"AWS/FSx","MetricName":"FilesCapacity","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}}]
         )
     else:
         print(f'Would have added files capacity utilization alarm for {volumeId} {fsId} with name {alarmName} with threshold of {threshold} in {region} with action {action}.')
@@ -219,10 +218,9 @@ def add_volume_alarm(cw, volumeId, alarmName, alarmDescription, fsId, threshold,
             DatapointsToAlarm=1,
             Threshold=threshold,
             ComparisonOperator='GreaterThanThreshold',
-            Namespace="AWS/FSx",
             Metrics=[{"Id":"e1","Label":"Utilization","ReturnData":True,"Expression":"m2/m1*100"},\
-                     {"Id":"m2","ReturnData":False,"MetricStat":{"Metric":{"MetricName":"StorageUsed","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}},\
-                     {"Id":"m1","ReturnData":False,"MetricStat":{"Metric":{"MetricName":"StorageCapacity","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}}]
+                    {"Id":"m2","ReturnData":False,"MetricStat":{"Metric":{"Namespace":"AWS/FSx","MetricName":"StorageUsed","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}},\
+                    {"Id":"m1","ReturnData":False,"MetricStat":{"Metric":{"Namespace":"AWS/FSx","MetricName":"StorageCapacity","Dimensions":[{"Name":"VolumeId","Value": volumeId},{"Name":"FileSystemId","Value":fsId}]},"Period":300,"Stat":"Average"}}]
         )
     else:
         print(f'Would have added volume capacity utilization alarm for {volumeId} {fsId} with name {alarmName} with threshold of {threshold} in {region} with action {action}.')

@@ -3,7 +3,7 @@
 ## Overview
 This sample demonstrates a way to ingest the NAS audit logs from an FSx for NetApp ONTAP file system into a CloudWatch log group
 without having to NFS or CIFS mount a volume to access them. It will attempt to gather the audit logs from all the SVMs within
-all the FSx for ONTAP file systems that are within a specified region. It will skip any file systems where credentials
+all the FSx for ONTAP file systems that are within a specified region. It will skip any file system where credentials
 haven't been provided for or any SVMs that do not have the appropriate NAS auditing configuration enabled.
 
 Optionally, it can also copy the raw audit log files into an S3 bucket for long term storage. And/or bypass the CloudWatch
@@ -21,8 +21,9 @@ issue ONTAP API calls to list all the volumes in the file system, across all the
 specified in the `VolumeName` parameter. From each one of the volumes it will gather the list of all
 the audit log files and ingest any that haven't been processed before into a CloudWatch Log Group LogStream.
 The name of the LogStream will equal to the name of the audit log file. The program can optionally
-copy the raw audit file into the S3 bucket as well. The Lambda function will update the "stats" file
-in the S3 bucket to keep track of the last time it successfully ingested audit logs from each SVM.
+copy the raw audit file into the S3 bucket as well compress the file before copying it.
+The Lambda function will update the "stats" file in the S3 bucket to keep track of the last time
+it successfully ingested audit logs from each SVM.
 
 Note that since the Lambda function has to be able to communicate with the FSx for ONTAP
 file system, it must run within a VPC subnet that has connectivity to the FSx for ONTAP management endpoint.
@@ -137,20 +138,20 @@ time and specify the ARN of the role when deploying the CloudFormation template.
 <!--- Using HTML to create a table that has rowspan attributes since the markdown table syntax does not support that. --->
 <table>
 <tr><th>Service</td><th>Actions</td><th>Resources</th></tr>
-<tr><td>Fsx</td><td>fsx:DescribeFileSystems</td><td>&#42;</td></tr>
-<tr><td rowspan="6">ec2</td><td>DescribeNetworkInterfaces</td><td rowspan="6">&#42;</td></tr>
+<tr><td>Fsx</td><td>fsx:DescribeFileSystems</td><td style="text-align: center;">&#42;</td></tr>
+<tr><td rowspan="6">ec2</td><td>DescribeNetworkInterfaces</td><td rowspan="6" style="text-align: center;">&#42;</td></tr>
 <tr><td>CreateNetworkInterface</td></tr>
 <tr><td>DeleteNetworkInterface</td></tr>
 <tr><td>DescribeSubnets</td></tr>
 <tr><td>AssignPrivateIpAddresses</td></tr>
 <tr><td>UnassignPrivateIpAddresses</td></tr>
-<tr><td rowspan="3">logs</td><td>CreateLogGroup</td><td rowspan="3">&#42;</td></tr>
+<tr><td rowspan="3">logs</td><td>CreateLogGroup</td><td rowspan="3" style="text-align: center;">&#42;</td></tr>
 <tr><td>CreatLogStream</td></tr>
 <tr><td>PutLogEvents</td></tr>
-<tr><td rowspan="3">s3</td><td> ListBucket</td><td> arn:aws:s3:&lt;region&gt;:&lt;accountID&gt;:&#42;</td></tr>
-<tr><td>GetObject</td><td rowspan="2">arn:aws:s3:&lt;region>:&lt;accountID&gt;:&#42;/&#42;</td></tr>
+<tr><td rowspan="3">s3</td><td> ListBucket</td><td style="text-align: center;"> arn:aws:s3:&lt;region&gt;:&lt;accountID&gt;:&#42;</td></tr>
+<tr><td>GetObject</td><td rowspan="2" style="text-align: center;">arn:aws:s3:&lt;region>:&lt;accountID&gt;:&#42;/&#42;</td></tr>
 <tr><td>PutObject</td></tr>
-<tr><td>Secrets Manager</td><td> GetSecretValue </td><td>arn:aws:secretsmanager:&lt;region&gt;:&lt;accountID&gt;:secret:&lt;secretNames&gt&#42;</td></tr>
+<tr><td>Secrets Manager</td><td> GetSecretValue </td><td style="text-align: center;">arn:aws:secretsmanager:&lt;region&gt;:&lt;accountID&gt;:secret:&lt;secretNames&gt&#42;</td></tr>
 </table>
 Where:
 
@@ -186,7 +187,7 @@ Follow these steps to deploy the Lambda function using CloudFormation:
     |---|---|--|
     |Stack Name|Yes|The name of the CloudFormation stack. This can be anything, but since it is used as a suffix for some of the resources it creates, keep it under 40 characters.|
     |volumeName|Yes|This is the name of the volume that should contain the audit logs. It should be the same on all SVMs on all the FSx for ONTAP file systems you want to ingest the NAS audit logs from.|
-    |checkInterval|Yes|The interval, **in minutes**, that the Lambda function will check for new audit logs. You should set this to match the rotate frequency you have set for your audit logs.|
+    |checkInterval|Yes|The interval, **in minutes**, that the Lambda function will check for new audit logs. You should set this to match the rotate frequency you have set for your audit logs. **Note** if you don't rotate your log files often enough you might have to increase the Lamdba's function memory and/or ephemeral storage setting. |
     |logGroupName|No|The name of the CloudWatch log group to ingest the audit logs into. This should have already been created based on your business requirements.|
     |subNetIds|Yes|Select the subnets that you want the Lambda function to run in. Any subnet selected must have connectivity to all the FSxN file system management endpoints that you want to gather audit logs from. It is recommended to **not** be in a "public subnet" (i.e. one that has an Internet Gateway in it) otherwise you'll probably have to add AWS service endpoints in each of these subnets.|
     |lambdaSecruityGroupsIds|Yes|Select the security groups that you want the Lambda function associated with. The security group must allow outbound traffic on TCP port 443. Inbound rules don't matter since the Lambda function is not accessible from a network.|
@@ -195,6 +196,7 @@ Follow these steps to deploy the Lambda function using CloudFormation:
     |createWatchdogAlarm|No|If set to `true` it will create a CloudWatch alarm that will alert you if the Lambda function throws in error.|
     |snsTopicArn|No|The ARN of the SNS topic to send the alarm to. This is required if `createWatchdogAlarm` is set to `true`.|
     |copyToS3|No|If set to `true` it will copy the audit logs to the S3 bucket specified in `s3BucketName`.|
+    |compress|No|If set to `true` it will compress the audit logs before copying them to the S3 bucket specified in `s3BucketName`.|
     |preserveOldEvents|No|Since CloudWatch will reject any event that is more than 14 days old, if you set this parameter to 'true' the program will set the CloudWatch event timestamp to 13 days from the time the event is inserted into CloudWatch LogStream if the audit event is older than 13 days. Note that this will not affect the timestamp recorded in the event message itself, just the CloudWatch event timestamp.|
     |createDashboard|No|If set to `true` it will create a CloudWatch dashboard that will shows statistics regarding the types of audit records that have been ingested into CloudWatch log group.|
     |fsxnSecretARNsFile|No|The name of a file within the S3 bucket that contains the Secret ARNs for each of the FSxN file systems. See the Overview section above for the format of this file.|
@@ -243,6 +245,10 @@ stream appears, click on it to see the diagnostic output from the Lambda functio
 log messages indicating that it is ingesting audit logs. If you see any "Errors" then you will
 need to investigate and correct the issue. If you can't figure it out, please open an
 [issue](https://github.com/NetApp/FSx-ONTAP-monitoring/issues) in this repository.
+
+**NOTE:** If you don't rotate your audit logs files often enough then they might get too large
+for the Lambda function to ingest so you might have to increase the memory and ephemeral
+storage of the Lambda function.
 
 If you opted to create the CloudWatch Dashboard you can view it by going to the "CloudWatch"
 service in the AWS console, and then click on "Dashboards" in the left navigation pane. You should
